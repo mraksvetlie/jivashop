@@ -184,100 +184,121 @@
 </div>
 
 <script>
-  // Настройки: папки товаров, количество фото и расширение файлов
-  const products = [1, 2, 3, 4];
-  const PHOTOS = 4;
-  const EXT = '.jpg';
-
+  const MAX_PROBE = 100; // защита от бесконечного цикла
   const grid = document.getElementById('grid');
   const overlay = document.getElementById('overlay');
-  const mImg = document.getElementById('mImg');
-  const mText = document.getElementById('mText');
-  const orderBtn = document.getElementById('orderBtn');
+  const modalImg = document.getElementById('modalImg');
+  const modalText = document.getElementById('modalText');
   const closeBtn = document.getElementById('closeBtn');
-  const photoWrap = document.getElementById('photoWrap');
+  const orderBtn = document.getElementById('orderBtn');
 
-  const state = {};     // текущее фото для каждой папки
-  const cardImgs = {};  // картинки в карточках
-  let openFolder = null; // какая папка открыта в окне
+  const state = {};   // текущий индекс картинки в карточке для каждой папки
+  let products = [];  // найденные товары
+  let modalProduct = null;
+  let modalIndex = 0;
 
-  const photoSrc = (folder, n) => `${folder}/${n + 1}${EXT}`;
+  async function exists(url) {
+    try {
+      const r = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+      return r.ok;
+    } catch {
+      return false;
+    }
+  }
 
-  // Возвращает -1 (левый край), 1 (правый край) или 0 (центр)
-  function zoneStep(e, el) {
-    const r = el.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width;
+  // Ищем папки 1, 2, 3... и фото 1.jpg, 2.jpg... пока файл не пропадет
+  async function discover() {
+    const list = [];
+    for (let n = 1; n <= MAX_PROBE; n++) {
+      const images = [];
+      for (let k = 1; k <= MAX_PROBE; k++) {
+        if (!(await exists(`${n}/${k}.jpg`))) break;
+        images.push(`${n}/${k}.jpg`);
+      }
+      if (images.length === 0) break; // папки с таким номером нет, дальше не ищем
+
+      let text = '';
+      try {
+        const r = await fetch(`${n}/text.txt`, { cache: 'no-store' });
+        if (r.ok) text = await r.text();
+      } catch {}
+
+      list.push({ id: n, images, text });
+    }
+    return list;
+  }
+
+  function zoneStep(x) {
     if (x < 0.25) return -1;
     if (x > 0.75) return 1;
     return 0;
   }
 
-  // Переключает фото в карточке и, если окно открыто, в окне
-  function changePhoto(folder, step) {
-    state[folder] = (state[folder] + step + PHOTOS) % PHOTOS;
-    const src = photoSrc(folder, state[folder]);
-    cardImgs[folder].src = src;
-    if (openFolder === folder) mImg.src = src;
+  function renderCards() {
+    grid.innerHTML = '';
+    products.forEach(p => {
+      const card = document.createElement('div');
+      card.className = 'card';
+
+      const img = document.createElement('img');
+      img.src = p.images[state[p.id]];
+      img.alt = '';
+      card.appendChild(img);
+
+      card.addEventListener('click', e => {
+        const r = card.getBoundingClientRect();
+        const z = zoneStep((e.clientX - r.left) / r.width);
+        if (z === 0) {
+          openModal(p);
+        } else {
+          const len = p.images.length;
+          state[p.id] = (state[p.id] + z + len) % len;
+          img.src = p.images[state[p.id]];
+        }
+      });
+
+      grid.appendChild(card);
+    });
   }
 
-  // Создаем окна товаров
-  products.forEach((folder) => {
-    state[folder] = 0;
-
-    const card = document.createElement('div');
-    card.className = 'card';
-
-    const img = document.createElement('img');
-    img.src = photoSrc(folder, 0);
-    img.alt = `Товар ${folder}`;
-    cardImgs[folder] = img;
-
-    card.appendChild(img);
-    grid.appendChild(card);
-
-    card.addEventListener('click', (e) => {
-      const step = zoneStep(e, card);
-      if (step === 0) openModal(folder);
-      else changePhoto(folder, step);
-    });
-  });
-
-  // Листание фото внутри открытого окна
-  photoWrap.addEventListener('click', (e) => {
-    const step = zoneStep(e, photoWrap);
-    if (step !== 0 && openFolder !== null) changePhoto(openFolder, step);
-  });
-
-  async function openModal(folder) {
-    openFolder = folder;
-    mImg.src = photoSrc(folder, state[folder]);
-    mText.textContent = 'Загрузка...';
-    orderBtn.onclick = () => alert(`Заказ товара ${folder}`); // замените на свою ссылку или форму
+  function openModal(p) {
+    modalProduct = p;
+    modalIndex = state[p.id];
+    showModalImage();
+    modalText.textContent = p.text;
     overlay.classList.add('open');
     document.body.classList.add('lock');
+  }
 
-    try {
-      const res = await fetch(`${folder}/text.txt`);
-      if (!res.ok) throw new Error();
-      mText.textContent = await res.text();
-    } catch {
-      mText.textContent = 'Описание не найдено';
-    }
+  function showModalImage() {
+    modalImg.src = modalProduct.images[modalIndex];
   }
 
   function closeModal() {
     overlay.classList.remove('open');
     document.body.classList.remove('lock');
-    openFolder = null;
   }
 
+  modalImg.addEventListener('click', e => {
+    const r = modalImg.getBoundingClientRect();
+    const z = zoneStep((e.clientX - r.left) / r.width);
+    if (z !== 0) {
+      const len = modalProduct.images.length;
+      modalIndex = (modalIndex + z + len) % len;
+      showModalImage();
+    }
+  });
+
   closeBtn.addEventListener('click', closeModal);
-  overlay.addEventListener('click', (e) => {
+  overlay.addEventListener('click', e => {
     if (e.target === overlay) closeModal();
   });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeModal();
-  });
+
+  (async () => {
+    products = await discover();
+    products.forEach(p => state[p.id] = 0);
+    renderCards();
+  })();
 </script>
 
 </body>
