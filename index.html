@@ -175,44 +175,66 @@
   const mText = document.getElementById('mText');
   const orderBtn = document.getElementById('orderBtn');
   const closeBtn = document.getElementById('closeBtn');
+  const photoWrap = document.getElementById('photoWrap');
+
+  const state = {};     // текущее фото для каждой папки
+  const cardImgs = {};  // картинки в карточках
+  let openFolder = null; // какая папка открыта в окне
 
   const photoSrc = (folder, n) => `${folder}/${n + 1}${EXT}`;
 
+  // Возвращает -1 (левый край), 1 (правый край) или 0 (центр)
+  function zoneStep(e, el) {
+    const r = el.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    if (x < 0.25) return -1;
+    if (x > 0.75) return 1;
+    return 0;
+  }
+
+  // Переключает фото в карточке и, если окно открыто, в окне
+  function changePhoto(folder, step) {
+    state[folder] = (state[folder] + step + PHOTOS) % PHOTOS;
+    const src = photoSrc(folder, state[folder]);
+    cardImgs[folder].src = src;
+    if (openFolder === folder) mImg.src = src;
+  }
+
   // Создаем окна товаров
   products.forEach((folder) => {
-    let cur = 0; // текущее фото этого окна
+    state[folder] = 0;
 
     const card = document.createElement('div');
     card.className = 'card';
 
     const img = document.createElement('img');
-    img.src = photoSrc(folder, cur);
+    img.src = photoSrc(folder, 0);
     img.alt = `Товар ${folder}`;
+    cardImgs[folder] = img;
 
     card.appendChild(img);
     grid.appendChild(card);
 
     card.addEventListener('click', (e) => {
-      const rect = card.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / rect.width;
-
-      if (x < 0.25) {            // клик у левого края — предыдущее фото
-        cur = (cur - 1 + PHOTOS) % PHOTOS;
-        img.src = photoSrc(folder, cur);
-      } else if (x > 0.75) {     // клик у правого края — следующее фото
-        cur = (cur + 1) % PHOTOS;
-        img.src = photoSrc(folder, cur);
-      } else {                   // клик в центре — открыть окно
-        openModal(folder, cur);
-      }
+      const step = zoneStep(e, card);
+      if (step === 0) openModal(folder);
+      else changePhoto(folder, step);
     });
   });
 
-  async function openModal(folder, n) {
-    mImg.src = photoSrc(folder, n);
+  // Листание фото внутри открытого окна
+  photoWrap.addEventListener('click', (e) => {
+    const step = zoneStep(e, photoWrap);
+    if (step !== 0 && openFolder !== null) changePhoto(openFolder, step);
+  });
+
+  async function openModal(folder) {
+    openFolder = folder;
+    mImg.src = photoSrc(folder, state[folder]);
     mText.textContent = 'Загрузка...';
     orderBtn.onclick = () => alert(`Заказ товара ${folder}`); // замените на свою ссылку или форму
     overlay.classList.add('open');
+    document.body.classList.add('lock');
 
     try {
       const res = await fetch(`${folder}/text.txt`);
@@ -225,6 +247,8 @@
 
   function closeModal() {
     overlay.classList.remove('open');
+    document.body.classList.remove('lock');
+    openFolder = null;
   }
 
   closeBtn.addEventListener('click', closeModal);
