@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Товары</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: Arial, sans-serif;
+    background: #f5f5f7;
+    min-height: 100vh;
+    padding: 40px 0;
+  }
+
+  /* Ряд из 4 окон с отступами от краев и небольшими промежутками */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    padding: 0 20px;
+  }
+
+  .card {
+    border: 1px solid #bbb;
+    border-radius: 16px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    overflow: hidden;
+    aspect-ratio: 3 / 4;
+    background: #fff;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .card img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    pointer-events: none;
+  }
+
+  /* Затемненный фон и окно поверх страницы */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 10;
+  }
+
+  .overlay.open { display: flex; }
+
+  .modal {
+    position: relative;
+    background: #fff;
+    border: 1px solid #bbb;
+    border-radius: 20px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+    width: min(520px, 100%);
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 24px;
+    animation: pop 0.3s ease-out;
+  }
+
+  @keyframes pop {
+    from { transform: scale(0.2); opacity: 0; }
+    to   { transform: scale(1);   opacity: 1; }
+  }
+
+  .close {
+    position: absolute;
+    top: 8px;
+    right: 14px;
+    background: none;
+    border: none;
+    font-size: 30px;
+    line-height: 1;
+    cursor: pointer;
+    color: #333;
+  }
+
+  .modal img {
+    display: block;
+    width: 100%;
+    border-radius: 12px;
+    margin-bottom: 16px;
+  }
+
+  .modal p {
+    white-space: pre-line;
+    line-height: 1.5;
+    margin-bottom: 20px;
+    color: #222;
+  }
+
+  .order {
+    display: block;
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 12px;
+    background: #222;
+    color: #fff;
+    font-size: 16px;
+    cursor: pointer;
+  }
+
+  /* На узких экранах — 2 окна в ряд */
+  @media (max-width: 700px) {
+    .grid { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<div class="grid" id="grid"></div>
+
+<div class="overlay" id="overlay">
+  <div class="modal" id="modal">
+    <button class="close" id="closeBtn" aria-label="Закрыть">&times;</button>
+    <img id="mImg" src="" alt="">
+    <p id="mText"></p>
+    <button class="order" id="orderBtn">Заказать</button>
+  </div>
+</div>
+
+<script>
+  // Настройки: папки товаров, количество фото и расширение файлов
+  const products = [1, 2, 3, 4];
+  const PHOTOS = 4;
+  const EXT = '.jpg';
+
+  const grid = document.getElementById('grid');
+  const overlay = document.getElementById('overlay');
+  const mImg = document.getElementById('mImg');
+  const mText = document.getElementById('mText');
+  const orderBtn = document.getElementById('orderBtn');
+  const closeBtn = document.getElementById('closeBtn');
+
+  const photoSrc = (folder, n) => `${folder}/${n + 1}${EXT}`;
+
+  // Создаем окна товаров
+  products.forEach((folder) => {
+    let cur = 0; // текущее фото этого окна
+
+    const card = document.createElement('div');
+    card.className = 'card';
+
+    const img = document.createElement('img');
+    img.src = photoSrc(folder, cur);
+    img.alt = `Товар ${folder}`;
+
+    card.appendChild(img);
+    grid.appendChild(card);
+
+    card.addEventListener('click', (e) => {
+      const rect = card.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width;
+
+      if (x < 0.25) {            // клик у левого края — предыдущее фото
+        cur = (cur - 1 + PHOTOS) % PHOTOS;
+        img.src = photoSrc(folder, cur);
+      } else if (x > 0.75) {     // клик у правого края — следующее фото
+        cur = (cur + 1) % PHOTOS;
+        img.src = photoSrc(folder, cur);
+      } else {                   // клик в центре — открыть окно
+        openModal(folder, cur);
+      }
+    });
+  });
+
+  async function openModal(folder, n) {
+    mImg.src = photoSrc(folder, n);
+    mText.textContent = 'Загрузка...';
+    orderBtn.onclick = () => alert(`Заказ товара ${folder}`); // замените на свою ссылку или форму
+    overlay.classList.add('open');
+
+    try {
+      const res = await fetch(`${folder}/text.txt`);
+      if (!res.ok) throw new Error();
+      mText.textContent = await res.text();
+    } catch {
+      mText.textContent = 'Описание не найдено';
+    }
+  }
+
+  function closeModal() {
+    overlay.classList.remove('open');
+  }
+
+  closeBtn.addEventListener('click', closeModal);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeModal();
+  });
+</script>
+
+</body>
+</html>
